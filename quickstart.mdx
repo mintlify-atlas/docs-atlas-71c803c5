@@ -1,81 +1,129 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
-icon: 'rocket'
+title: "Get started with Realm: run the engine and web client"
+description: "Install the Python simulation engine and Next.js web client, verify the API is healthy, and claim your first plot — all in under ten minutes."
 ---
 
-## Get started in three steps
+Realm runs as two local processes: a Python FastAPI simulation engine on port 8000 and a Next.js web client on port 3000. The web client proxies all `/api/engine` requests to the engine, so you only need two terminal sessions to get a fully working development environment. No external database, no cloud services, and no API keys are required for solo mode.
 
-Get your documentation site running locally and make your first customization.
+<Warning>
+  Realm requires **Python 3.11 or later** and **Node.js 18 or later**. Check your versions with `python --version` and `node --version` before proceeding.
+</Warning>
 
-### Step 1: Set up your local environment
+## Setup
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Steps>
+  <Step title="Install the simulation engine">
+    Clone the repository and install the Python package in editable mode. The engine is a standard Python package built with Hatchling; editable install means local source changes take effect immediately without reinstalling.
 
-### Step 2: Deploy your changes
+    ```bash Terminal 1
+    cd engine
+    pip install -e .
+    ```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    This installs `fastapi`, `uvicorn`, and the `realm` package itself. Optional extras (`llm`, `lua`, `dev`) are not required for basic solo-mode play.
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Start the engine API">
+    Start the FastAPI server with live reload enabled. The engine bootstraps a Frontier scenario world in memory on startup using a deterministic seed.
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash Terminal 1
+    uvicorn realm.api:app --reload --port 8000
+    ```
 
-### Step 3: Go live
+    You will see Uvicorn print `Application startup complete`. The engine is now serving on `http://localhost:8000`.
+  </Step>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+  <Step title="Install web dependencies">
+    Open a second terminal and install the Next.js frontend dependencies. The web client uses Next.js 14, React 18, Pixi.js for the map renderer, and Recharts for economic charts.
+
+    ```bash Terminal 2
+    cd web
+    npm install
+    ```
+  </Step>
+
+  <Step title="Start the web client">
+    Start the Next.js development server. It will automatically proxy requests prefixed with `/api/engine` to the engine running on port 8000.
+
+    ```bash Terminal 2
+    npm run dev
+    ```
+
+    Next.js will print a local URL when the server is ready.
+  </Step>
+
+  <Step title="Open the game">
+    Open [http://localhost:3000](http://localhost:3000) in your browser. You will see the 2D map grid with the Frontier scenario world loaded — a set of unclaimed plots with terrain, climate, and coastal-access indicators visible on hover.
+  </Step>
+</Steps>
+
+<Tip>
+  Solo mode runs entirely in-memory. No database setup is required for development. The engine does support optional SQLite save/load via `POST /persistence/save` and `POST /persistence/load`, but those endpoints are not needed to start playing.
+</Tip>
+
+## Verify the engine is healthy
+
+Before interacting with the map, confirm the engine is responding correctly. The health endpoint requires no authentication and returns immediately.
+
+<CodeGroup>
+
+```bash curl
+curl http://localhost:8000/health
+```
+
+```json Response
+{"status": "ok"}
+```
+
+</CodeGroup>
+
+If the engine is not running, the web client will display fetch errors. Start the engine (Step 2 above) and reload.
+
+## Your first session
+
+Once the map loads, here is what to do in your first session.
+
+**Claim a plot.** Click any highlighted unclaimed plot on the map. Each plot shows its terrain type and whether it has coastal access. You start with $10,000 in capital. Claiming a plot costs nothing upfront but commits you to a location with specific physical properties.
+
+**Survey your plot.** Click **Survey** on your claimed plot. A survey costs $500 and reveals the subsurface composition — copper, clay, timber, or nothing. Subsurface data is hidden until surveyed; the API will not return it for a plot you have not surveyed. This information asymmetry is intentional.
+
+**Pick a production recipe.** After surveying, the plot panel shows the recipes available for your terrain and subsurface results. Select a recipe — for example, a clay quarry if your survey returned clay deposits.
+
+**Advance ticks.** Click **Advance tick** to move the simulation forward. Each tick represents one game-day. Buildings take a few ticks to construct; production then runs automatically each tick. Watch your inventory fill and your capital change as wages are paid and goods accumulate.
+
+**Open the market panel.** Once you have inventory, open the market panel to place a sell order. Set a quantity and a price per unit. When another agent (AI or human) places a matching buy order, the trade executes and your capital increases.
+
+## Terminal commands at a glance
+
+<CodeGroup>
+
+```bash Terminal 1 — engine
+cd engine
+pip install -e .
+uvicorn realm.api:app --reload --port 8000
+```
+
+```bash Terminal 2 — web client
+cd web
+npm install
+npm run dev
+```
+
+</CodeGroup>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="First hour guide" icon="clock" href="/guides/first-hour">
+    A minute-by-minute walkthrough of your first solo session: from plot selection through your first contract negotiation with a named AI rival.
+  </Card>
+  <Card title="Game modes" icon="gamepad" href="/game-modes">
+    Understand solo scenarios, public persistent multiplayer, and competitive seasons before choosing how to play.
+  </Card>
+  <Card title="Economic primitives" icon="atom" href="/concepts/economic-primitives">
+    Learn the nine building blocks — land, materials, labor, time, capital, production, markets, contracts, and code — that underpin every action in the engine.
+  </Card>
+  <Card title="Engine API reference" icon="code" href="/reference/engine-api">
+    Every endpoint the FastAPI engine exposes, with parameters, query strings, and example responses.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

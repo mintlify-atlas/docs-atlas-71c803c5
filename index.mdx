@@ -1,133 +1,81 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "Realm: the economy is real"
+description: "Realm is a 2D web-based economic civilization sim where every business, price, and service is invented by players — or by AI agents when you're alone."
 ---
 
-## Setting up
+Realm drops you into a world that is geographically real but economically empty. There are no pre-defined iron mines or shipping companies — only plots of land, physical properties, and nine economic primitives you can compose into any business you can imagine. Claim land, extract resources, build supply chains, trade on open order books, write contracts, and hire labor. Everything else is up to you.
 
-Get your documentation site up and running in minutes.
+<CardGroup cols={2}>
+  <Card title="Quick start" icon="rocket" href="/quickstart">
+    Run the engine and web client locally and claim your first plot in minutes.
+  </Card>
+  <Card title="Game modes" icon="gamepad" href="/game-modes">
+    Solo mode against AI agents, public persistent multiplayer, and competitive seasons.
+  </Card>
+  <Card title="Economic primitives" icon="atom" href="/concepts/economic-primitives">
+    Learn the 9 atoms — land, matter, labor, time, capital, production, markets, contracts, and code.
+  </Card>
+  <Card title="Build a business" icon="building" href="/guides/building-a-business">
+    Compose primitives into shipping companies, banks, SaaS firms, and more.
+  </Card>
+</CardGroup>
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
+## What makes Realm different
+
+Realm is not a tycoon clicker, a Civilization clone, or a play-to-earn game. It is a simulation where the economy is the game — driven by real scarcity, real information asymmetry, and real counterparties (human or AI).
+
+<CardGroup cols={3}>
+  <Card title="Players invent the content" icon="lightbulb">
+    No quests, no levels, no NPC swords. The economy you and other players build is the content.
+  </Card>
+  <Card title="Scarcity is enforced" icon="scale-balanced">
+    Matter, money, time, and information are conserved. Nothing comes from nowhere.
+  </Card>
+  <Card title="AI agents are first-class" icon="robot">
+    Three tiers of AI agents — behavioral, optimizing, and LLM-driven — compete and cooperate just like human players.
+  </Card>
+</CardGroup>
+
+## Get up and running
+
+<Steps>
+  <Step title="Start the simulation engine">
+    Run the Python FastAPI engine locally. It serves the authoritative game state on port 8000.
+  </Step>
+  <Step title="Start the web client">
+    Run the Next.js frontend on port 3000. It proxies `/api/engine` to the engine.
+  </Step>
+  <Step title="Claim your first plot">
+    Open `http://localhost:3000`, select an unclaimed plot on the map, and claim it. Survey it to reveal subsurface resources.
+  </Step>
+  <Step title="Start producing">
+    Pick a production recipe, build the required infrastructure, and advance ticks to see your inventory fill.
+  </Step>
+</Steps>
+
+<Card title="Full quickstart guide" icon="arrow-right" href="/quickstart">
+  See the complete step-by-step setup with commands and expected output.
 </Card>
 
-## Make it yours
+## Explore the docs
 
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Design pillars" icon="columns" href="/concepts/design-pillars">
+    The seven non-negotiable principles behind every design decision in Realm.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Laws of the universe" icon="gavel" href="/concepts/laws-of-the-universe">
+    Ten engine-enforced physics rules that govern how the simulation behaves.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Markets and trading" icon="chart-line" href="/guides/markets-and-trading">
+    Order books, P2P trades, market intel, and how prices emerge from activity.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Contracts" icon="file-signature" href="/guides/contracts">
+    Supply, loan, equity, and service-subscription contracts enforced by the engine.
   </Card>
-</Columns>
-
-## Create beautiful pages
-
-Everything you need to create world-class documentation.
-
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+  <Card title="AI agents" icon="brain" href="/guides/ai-agents">
+    How Tier 1, 2, and 3 agents behave and how to interact with them.
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Engine API reference" icon="code" href="/reference/engine-api">
+    Every FastAPI endpoint the simulation exposes, with parameters and responses.
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
-
-## Make your content agent ready
-
-Make your docs work for humans and AI agents alike.
-
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
-  </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
-  </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
-  </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
-  </Card>
-</Columns>
-
-## Need inspiration?
-
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+</CardGroup>

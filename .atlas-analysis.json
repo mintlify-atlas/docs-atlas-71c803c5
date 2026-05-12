@@ -1,0 +1,93 @@
+{
+  "projectType": "saas",
+  "projectName": "Realm",
+  "projectDescription": "A 2D web-based economic civilization sim where every business, price, currency, and service is invented and run by players — or by AI agents that act like players when you're alone.",
+  "theme": "palm",
+  "primaryColor": "#1a7f64",
+  "lightColor": "#e8f5f1",
+  "darkColor": "#0d4a3b",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "game-modes"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/design-pillars",
+              "concepts/economic-primitives",
+              "concepts/laws-of-the-universe"
+            ]
+          },
+          {
+            "group": "Gameplay Guides",
+            "pages": [
+              "guides/first-hour",
+              "guides/building-a-business",
+              "guides/markets-and-trading",
+              "guides/contracts",
+              "guides/ai-agents"
+            ]
+          },
+          {
+            "group": "Technical Reference",
+            "pages": [
+              "reference/architecture",
+              "reference/engine-api",
+              "reference/running-locally",
+              "reference/user-code-layer"
+            ]
+          },
+          {
+            "group": "Roadmap",
+            "pages": [
+              "roadmap/phases",
+              "roadmap/glossary"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Player-invented economy: all businesses, prices, and services emerge from player decisions",
+    "9 composable economic primitives (land, matter, labor, time, capital, production, markets, contracts, code)",
+    "Three-tier AI agent system: behavioral, optimizing, and LLM-driven named characters",
+    "Deterministic tick-based simulation engine (Python/FastAPI)",
+    "Next.js 2D map client with Pixi.js rendering and Recharts market data",
+    "Sandbox Lua scripting layer for player-written in-game services",
+    "Solo mode (vs AI agents) and persistent public multiplayer modes",
+    "SQLite save files for solo; Postgres + Redis for multiplayer",
+    "Real scarcity enforcement: matter, money, and information are conserved"
+  ],
+  "publicApiSurface": [
+    "GET /world — returns full public world state",
+    "POST /tick — advances the simulation by one tick",
+    "POST /plots/{plot_id}/claim — claim an unclaimed plot",
+    "POST /plots/{plot_id}/survey — survey a plot to reveal subsurface resources",
+    "POST /plots/{plot_id}/produce — start production on a plot with a recipe",
+    "POST /plots/{plot_id}/build — construct a building on a plot",
+    "POST /market/sell — place a sell limit order",
+    "POST /market/bid — place a buy limit order",
+    "POST /market/buy — market-buy up to max_qty units",
+    "POST /trade/p2p — direct player-to-player trade",
+    "POST /contracts/supply/propose — propose a supply contract",
+    "POST /contracts/loan/propose — propose a loan contract",
+    "POST /contracts/equity/propose — propose an equity contract",
+    "POST /contracts/service/propose — propose a service subscription contract",
+    "POST /ship — dispatch a shipment between plots",
+    "POST /hire — hire a worker",
+    "POST /code/deploy — deploy Lua source code as a service",
+    "POST /code/eval — evaluate a Lua chunk (dev gate)",
+    "POST /llm/step — trigger one planning step for a Tier 3 LLM agent",
+    "POST /dev/reset — reset world to a named scenario (frontier, cartel, bootstrapper, speculator)"
+  ]
+}

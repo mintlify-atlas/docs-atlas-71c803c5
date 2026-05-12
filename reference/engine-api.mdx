@@ -1,0 +1,1294 @@
+---
+title: "Realm engine API reference: all endpoints"
+description: "Complete reference for every REST endpoint in the Realm FastAPI engine — world state, plots, markets, contracts, labor, movement, persistence, and user code."
+---
+
+The Realm engine exposes a REST API built with FastAPI. Every client interaction — claiming a plot, placing a market order, proposing a contract, or advancing the simulation — goes through this API. The engine validates every request and either commits the action to world state or returns an error; it never applies partial changes.
+
+<Note>
+All endpoints are served at `http://localhost:8000` in development. The engine runs on FastAPI with CORS allowed for `localhost:3000`.
+</Note>
+
+---
+
+## World & Tick
+
+### GET /health
+
+Returns engine liveness. Use this to confirm the server is running before making other requests.
+
+<CodeGroup>
+```bash curl
+curl http://localhost:8000/health
+```
+</CodeGroup>
+
+<ResponseField name="status" type="string">
+Always `"ok"` when the engine is running.
+</ResponseField>
+
+---
+
+### GET /world
+
+Returns the full public world state as a single JSON object. This is the primary data source for the web client — it includes plots, balances, inventory, market order books, contracts, event log, and more.
+
+<CodeGroup>
+```bash curl
+curl http://localhost:8000/world
+```
+</CodeGroup>
+
+<ResponseField name="seed" type="integer">
+The seed used to generate this world.
+</ResponseField>
+
+<ResponseField name="tick" type="integer">
+Current simulation tick (starts at 0, increments with each `POST /tick`).
+</ResponseField>
+
+<ResponseField name="scenario_id" type="string">
+The active scenario name (e.g. `frontier`, `genesis`).
+</ResponseField>
+
+<ResponseField name="plots" type="array">
+All plots in the world grid.
+<Expandable title="plot fields">
+  <ResponseField name="id" type="string">Plot ID in `p-{x}-{y}` format.</ResponseField>
+  <ResponseField name="x" type="integer">Grid X coordinate.</ResponseField>
+  <ResponseField name="y" type="integer">Grid Y coordinate.</ResponseField>
+  <ResponseField name="terrain" type="string">Terrain type (`plains`, `forest`, `mountain`, `desert`, `swamp`, `tundra`, `water_shallow`, `water_deep`).</ResponseField>
+  <ResponseField name="owner" type="string | null">Party ID of the owner, or `null` if unclaimed.</ResponseField>
+  <ResponseField name="surveyed" type="boolean">Whether the subsurface has been revealed.</ResponseField>
+  <ResponseField name="subsurface" type="object">Only present when `surveyed` is `true`. Contains `iron_ore_grade`, `copper_ore_grade`, `clay_grade`, `coal_grade` (each 0–1).</ResponseField>
+  <ResponseField name="recipe_ids" type="array">Only present when `surveyed` is `true`. Recipe IDs available to the owning party on this plot.</ResponseField>
+</Expandable>
+</ResponseField>
+
+<ResponseField name="balances_cents" type="object">
+Map of party ID → cash balance in cents.
+</ResponseField>
+
+<ResponseField name="inventory" type="object">
+Nested map of party ID → material ID → quantity.
+</ResponseField>
+
+<ResponseField name="market_asks" type="object">
+Open sell orders, grouped by material ID.
+</ResponseField>
+
+<ResponseField name="market_bids" type="object">
+Open buy orders, grouped by material ID.
+</ResponseField>
+
+<ResponseField name="contracts" type="array">
+All active contracts with their current state.
+</ResponseField>
+
+<ResponseField name="event_log" type="array">
+Last 120 engine events (most recent last).
+</ResponseField>
+
+<ResponseField name="market_history" type="array">
+Recent market price history snapshots (up to 160 entries, or full history if market intel is active).
+</ResponseField>
+
+<ResponseField name="deployed_lua" type="object">
+Map of party ID → `{ chars, lines }` for any deployed Lua sources (Phase 4 staging).
+</ResponseField>
+
+---
+
+### POST /tick
+
+Advances the simulation by one tick. Runs the full tick pipeline: transit delivery, building decay, production, spoilage, employment, Tier 1 agents, Tier 2 agents, Tier 3 LLM agents, clock advance, contract breach checks, financial contract processing, and market snapshot.
+
+<CodeGroup>
+```bash curl
+curl -X POST http://localhost:8000/tick
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="tick" type="integer">
+The new tick number after advancing.
+</ResponseField>
+
+---
+
+## Plots
+
+### POST /plots/{plot_id}/claim
+
+Claims an unclaimed plot for a party.
+
+<ParamField path="plot_id" type="string" required>
+The plot ID to claim (e.g. `p-3-5`).
+</ParamField>
+
+<ParamField query="party" type="string">
+The party claiming the plot. Defaults to `"player"`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/plots/p-3-5/claim?party=player"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success. `false` with a `reason` field on failure (already claimed, unknown plot, etc.).
+</ResponseField>
+
+---
+
+### POST /plots/{plot_id}/survey
+
+Reveals the subsurface composition of a plot the party owns. After surveying, `GET /world` will include `subsurface` grades and available `recipe_ids` for that plot.
+
+<ParamField path="plot_id" type="string" required>
+The plot ID to survey.
+</ParamField>
+
+<ParamField query="party" type="string">
+The surveying party. Defaults to `"player"`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/plots/p-3-5/survey?party=player"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="terrain" type="string">
+The plot's terrain type.
+</ResponseField>
+
+<ResponseField name="recipe_ids" type="array">
+Production recipe IDs now available on this plot.
+</ResponseField>
+
+---
+
+### POST /plots/{plot_id}/produce
+
+Starts a production run on a surveyed, owned plot using a specific recipe. The run completes after the recipe's `ticks_required` ticks.
+
+<ParamField path="plot_id" type="string" required>
+The plot to produce on.
+</ParamField>
+
+<ParamField query="recipe_id" type="string" required>
+The recipe ID to run (must be valid for this plot's terrain and subsurface).
+</ParamField>
+
+<ParamField query="party" type="string">
+The party initiating production. Defaults to `"player"`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/plots/p-3-5/produce?recipe_id=iron_ore_basic&party=player"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="run_id" type="string">
+ID of the active production run; appears in `world.active_production`.
+</ResponseField>
+
+---
+
+### POST /plots/{plot_id}/build
+
+Constructs a building on a plot. The `building_id` must be valid for the plot's terrain. Use `world.building_catalog` from `GET /world` for available buildings.
+
+<ParamField path="plot_id" type="string" required>
+The plot to build on.
+</ParamField>
+
+<ParamField query="building_id" type="string" required>
+The ID of the building to construct.
+</ParamField>
+
+<ParamField query="party" type="string">
+The party building. Defaults to `"player"`.
+</ParamField>
+
+<ParamField query="build_mode" type="string">
+Optional build mode modifier.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/plots/p-3-5/build?building_id=sawmill&party=player"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /plots/{plot_id}/maintain
+
+Resets the decay counter on a building instance, keeping it operational.
+
+<ParamField path="plot_id" type="string" required>
+The plot containing the building.
+</ParamField>
+
+<ParamField query="instance_id" type="string" required>
+The building instance ID (from `world.plot_buildings`).
+</ParamField>
+
+<ParamField query="party" type="string">
+The maintaining party. Defaults to `"player"`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/plots/p-3-5/maintain?instance_id=bld-001&party=player"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /plots/{plot_id}/schematic/validate
+
+Validates a proposed linear recipe chain against engine recipes and the party's inventory. Returns whether the chain is feasible without executing it.
+
+<ParamField path="plot_id" type="string" required>
+The plot the chain would run on (must be owned and surveyed by the party).
+</ParamField>
+
+<ParamField query="party" type="string">
+The party proposing the chain. Defaults to `"player"`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/plots/p-3-5/schematic/validate?party=player" \
+  -H "Content-Type: application/json" \
+  -d '{"recipe_ids": ["iron_ore_basic", "smelt_iron"]}'
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` if the chain is valid and feasible.
+</ResponseField>
+
+<ResponseField name="reason" type="string">
+Present when `ok` is `false` — explains why validation failed.
+</ResponseField>
+
+---
+
+## Market
+
+### POST /market/sell
+
+Places a limit sell order (ask) on the order book for a material.
+
+<ParamField query="party" type="string" required>
+The selling party.
+</ParamField>
+
+<ParamField query="material" type="string" required>
+Material ID to sell (e.g. `iron_ore`, `grain`, `timber`).
+</ParamField>
+
+<ParamField query="qty" type="integer" required>
+Quantity to offer.
+</ParamField>
+
+<ParamField query="price_per_unit_cents" type="integer" required>
+Ask price per unit in cents.
+</ParamField>
+
+<ParamField query="iceberg_display_qty" type="integer">
+If set, only this quantity is visible on the book; the rest is hidden.
+</ParamField>
+
+<ParamField query="min_counterparty_honored" type="integer">
+Minimum reputation score required for a buyer to fill this order. Defaults to `0`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/market/sell?party=player&material=iron_ore&qty=10&price_per_unit_cents=150"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="order_id" type="string">
+The new order's ID.
+</ResponseField>
+
+---
+
+### POST /market/bid
+
+Places a limit buy order (bid) on the order book for a material.
+
+<ParamField query="party" type="string" required>
+The buying party.
+</ParamField>
+
+<ParamField query="material" type="string" required>
+Material ID to bid for.
+</ParamField>
+
+<ParamField query="qty" type="integer" required>
+Quantity to bid for.
+</ParamField>
+
+<ParamField query="max_price_per_unit_cents" type="integer" required>
+Maximum price per unit in cents.
+</ParamField>
+
+<ParamField query="iceberg_display_qty" type="integer">
+If set, only this quantity is visible on the book.
+</ParamField>
+
+<ParamField query="min_counterparty_honored" type="integer">
+Minimum reputation score required for a seller to fill this order. Defaults to `0`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/market/bid?party=player&material=grain&qty=20&max_price_per_unit_cents=130"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="order_id" type="string">
+The new bid order's ID.
+</ResponseField>
+
+---
+
+### POST /market/buy
+
+Market buy: immediately fills against the cheapest available asks up to `max_qty`. Does not place a resting order.
+
+<ParamField query="party" type="string" required>
+The buying party.
+</ParamField>
+
+<ParamField query="material" type="string" required>
+Material ID to buy.
+</ParamField>
+
+<ParamField query="max_qty" type="integer" required>
+Maximum quantity to buy.
+</ParamField>
+
+<ParamField query="min_seller_honored" type="integer">
+Minimum reputation score required for sellers. Defaults to `0`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/market/buy?party=player&material=coal&max_qty=5"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="filled_qty" type="integer">
+Total quantity filled across all matched asks.
+</ResponseField>
+
+---
+
+### POST /market/sell_fill
+
+Market sell: immediately fills against the highest available bids up to `max_qty`. Does not place a resting order.
+
+<ParamField query="party" type="string" required>
+The selling party.
+</ParamField>
+
+<ParamField query="material" type="string" required>
+Material ID to sell.
+</ParamField>
+
+<ParamField query="max_qty" type="integer" required>
+Maximum quantity to sell.
+</ParamField>
+
+<ParamField query="min_buyer_honored" type="integer">
+Minimum reputation score required for buyers. Defaults to `0`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/market/sell_fill?party=player&material=timber&max_qty=4"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /market/cancel
+
+Cancels an open sell (ask) order by order ID.
+
+<ParamField query="party" type="string" required>
+The party that placed the order.
+</ParamField>
+
+<ParamField query="order_id" type="string" required>
+The order ID to cancel.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/market/cancel?party=player&order_id=ask-00042"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /market/cancel_bid
+
+Cancels an open buy (bid) order by order ID.
+
+<ParamField query="party" type="string" required>
+The party that placed the bid.
+</ParamField>
+
+<ParamField query="order_id" type="string" required>
+The bid order ID to cancel.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/market/cancel_bid?party=player&order_id=bid-00017"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /market/intel
+
+Purchases market intelligence for the requesting party. When active, `GET /world` returns the full `market_history` instead of the short free window.
+
+<ParamField query="party" type="string">
+The party purchasing intel. Defaults to `"player"`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/market/intel?party=player"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="expires_tick" type="integer">
+The tick at which the intel subscription expires.
+</ResponseField>
+
+---
+
+## Trade
+
+### POST /trade/p2p
+
+Executes a direct party-to-party trade: transfers materials from seller to buyer and cash from buyer to seller atomically.
+
+<ParamField query="seller" type="string" required>
+The selling party.
+</ParamField>
+
+<ParamField query="buyer" type="string" required>
+The buying party.
+</ParamField>
+
+<ParamField query="material" type="string" required>
+Material ID to transfer.
+</ParamField>
+
+<ParamField query="qty" type="integer" required>
+Quantity to transfer.
+</ParamField>
+
+<ParamField query="total_price_cents" type="integer" required>
+Total price for the entire quantity in cents.
+</ParamField>
+
+<ParamField query="idempotency_key" type="string">
+Optional key to prevent duplicate trades on retry.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/trade/p2p?seller=player&buyer=npc_grain_vendor&material=grain&qty=5&total_price_cents=600"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success. On failure, also returns `reason` and `code`.
+</ResponseField>
+
+---
+
+## Contracts
+
+### POST /contracts/supply/propose
+
+Proposes a supply contract: the supplier agrees to deliver `qty` of `material` to the buyer by `due_in_ticks` ticks from now, at `total_price_cents`.
+
+<ParamField query="supplier" type="string" required>
+The party supplying the material.
+</ParamField>
+
+<ParamField query="buyer" type="string" required>
+The party receiving the material.
+</ParamField>
+
+<ParamField query="material" type="string" required>
+Material ID to deliver.
+</ParamField>
+
+<ParamField query="qty" type="integer" required>
+Quantity to deliver.
+</ParamField>
+
+<ParamField query="total_price_cents" type="integer" required>
+Total contract price in cents.
+</ParamField>
+
+<ParamField query="due_in_ticks" type="integer" required>
+Number of ticks from now until delivery is due.
+</ParamField>
+
+<ParamField query="buyer_deposit_cents" type="integer">
+Upfront deposit from the buyer. Defaults to `0`.
+</ParamField>
+
+<ParamField query="liquidated_damages_cents" type="integer">
+Penalty owed to the buyer if the supplier breaches. Defaults to `0`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/supply/propose?supplier=player&buyer=t1_consumer&material=grain&qty=10&total_price_cents=1200&due_in_ticks=50"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="contract_id" type="string">
+ID of the newly proposed contract.
+</ResponseField>
+
+---
+
+### POST /contracts/supply/accept
+
+Accepts a pending supply contract. Must be called by the buyer.
+
+<ParamField query="buyer" type="string" required>
+The buying party accepting the contract.
+</ParamField>
+
+<ParamField query="contract_id" type="string" required>
+The contract ID to accept.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/supply/accept?buyer=t1_consumer&contract_id=ctr-001"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /contracts/supply/fulfill
+
+Fulfills an accepted supply contract by delivering the material. Must be called by the supplier.
+
+<ParamField query="supplier" type="string" required>
+The supplying party fulfilling the contract.
+</ParamField>
+
+<ParamField query="contract_id" type="string" required>
+The contract ID to fulfill.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/supply/fulfill?supplier=player&contract_id=ctr-001"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /contracts/loan/propose
+
+Proposes a loan contract: the lender transfers `principal_cents` to the borrower, who must repay `repay_cents` within `due_in_ticks` ticks.
+
+<ParamField query="lender" type="string" required>
+The lending party.
+</ParamField>
+
+<ParamField query="borrower" type="string" required>
+The borrowing party.
+</ParamField>
+
+<ParamField query="principal_cents" type="integer" required>
+Loan amount in cents.
+</ParamField>
+
+<ParamField query="repay_cents" type="integer" required>
+Total repayment amount (principal + interest) in cents.
+</ParamField>
+
+<ParamField query="due_in_ticks" type="integer" required>
+Number of ticks until the loan is due.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/loan/propose?lender=player&borrower=t1_consumer&principal_cents=10000&repay_cents=11000&due_in_ticks=100"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="contract_id" type="string">
+ID of the new loan contract.
+</ResponseField>
+
+---
+
+### POST /contracts/loan/accept
+
+Accepts a pending loan contract and transfers the principal to the borrower.
+
+<ParamField query="borrower" type="string" required>
+The borrowing party accepting the loan.
+</ParamField>
+
+<ParamField query="contract_id" type="string" required>
+The loan contract ID to accept.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/loan/accept?borrower=t1_consumer&contract_id=ctr-005"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /contracts/loan/repay
+
+Repays an accepted loan contract.
+
+<ParamField query="borrower" type="string" required>
+The borrowing party making the repayment.
+</ParamField>
+
+<ParamField query="contract_id" type="string" required>
+The loan contract ID to repay.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/loan/repay?borrower=t1_consumer&contract_id=ctr-005"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /contracts/equity/propose
+
+Proposes an equity-style contract: the investor pays `investment_cents` upfront and receives `dividend_per_tick_cents` per tick for `dividend_ticks` ticks.
+
+<ParamField query="issuer" type="string" required>
+The party issuing equity (receives the investment).
+</ParamField>
+
+<ParamField query="investor" type="string" required>
+The investing party (receives dividends).
+</ParamField>
+
+<ParamField query="investment_cents" type="integer" required>
+Upfront investment amount in cents.
+</ParamField>
+
+<ParamField query="dividend_per_tick_cents" type="integer" required>
+Dividend paid per tick in cents.
+</ParamField>
+
+<ParamField query="dividend_ticks" type="integer" required>
+Number of ticks over which dividends are paid.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/equity/propose?issuer=player&investor=t1_consumer&investment_cents=50000&dividend_per_tick_cents=600&dividend_ticks=100"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="contract_id" type="string">
+ID of the new equity contract.
+</ResponseField>
+
+---
+
+### POST /contracts/equity/accept
+
+Accepts an equity contract proposal. The investor's payment transfers to the issuer.
+
+<ParamField query="investor" type="string" required>
+The investing party accepting the contract.
+</ParamField>
+
+<ParamField query="contract_id" type="string" required>
+The equity contract ID to accept.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/equity/accept?investor=t1_consumer&contract_id=ctr-010"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /contracts/service/propose
+
+Proposes a service subscription contract: the provider offers access for `fee_cents` over `duration_ticks` ticks.
+
+<ParamField query="provider" type="string" required>
+The party providing the service.
+</ParamField>
+
+<ParamField query="subscriber" type="string" required>
+The subscribing party.
+</ParamField>
+
+<ParamField query="fee_cents" type="integer" required>
+Total subscription fee in cents.
+</ParamField>
+
+<ParamField query="duration_ticks" type="integer" required>
+Subscription duration in ticks.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/service/propose?provider=player&subscriber=t1_consumer&fee_cents=5000&duration_ticks=200"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="contract_id" type="string">
+ID of the new service subscription contract.
+</ResponseField>
+
+---
+
+### POST /contracts/service/accept
+
+Accepts a pending service subscription contract.
+
+<ParamField query="subscriber" type="string" required>
+The subscribing party accepting the contract.
+</ParamField>
+
+<ParamField query="contract_id" type="string" required>
+The service contract ID to accept.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/service/accept?subscriber=t1_consumer&contract_id=ctr-012"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /contracts/{contract_id}/honor
+
+Marks a contract as honored by its ID. This is a general stub for contract resolution outside the type-specific endpoints.
+
+<ParamField path="contract_id" type="string" required>
+The contract to honor.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/ctr-003/honor"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+### POST /contracts/propose
+
+Generic contract proposal stub. Useful for proposing contracts by kind without the type-specific endpoints.
+
+<ParamField query="party_a" type="string" required>
+The proposing party.
+</ParamField>
+
+<ParamField query="party_b" type="string" required>
+The counterparty.
+</ParamField>
+
+<ParamField query="kind" type="string">
+Contract kind: `supply`, `loan`, `equity`, or `service`. Defaults to `"supply"`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/contracts/propose?party_a=player&party_b=t1_consumer&kind=supply"
+```
+</CodeGroup>
+
+---
+
+## Labor
+
+### GET /hire/catalog
+
+Returns the public catalog of available hire-able roles and labor types.
+
+<CodeGroup>
+```bash curl
+curl http://localhost:8000/hire/catalog
+```
+</CodeGroup>
+
+<ResponseField name="roles" type="array">
+List of available labor roles.
+</ResponseField>
+
+---
+
+### POST /hire
+
+Hires a worker (employee) for an employer, with a signing bonus and optional recurring wage.
+
+<ParamField query="employer" type="string" required>
+The hiring party.
+</ParamField>
+
+<ParamField query="employee" type="string" required>
+The party being hired.
+</ParamField>
+
+<ParamField query="signing_bonus_cents" type="integer" required>
+One-time signing bonus in cents paid immediately.
+</ParamField>
+
+<ParamField query="wage_per_tick_cents" type="integer">
+Recurring wage paid per tick. Defaults to `0`.
+</ParamField>
+
+<ParamField query="wage_interval_ticks" type="integer">
+How often the wage is paid (in ticks). Defaults to `1`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/hire?employer=player&employee=t1_timber_merchant&signing_bonus_cents=2000&wage_per_tick_cents=50&wage_interval_ticks=10"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+---
+
+## Movement
+
+### POST /ship
+
+Dispatches a shipment of materials from one plot to another. The shipment enters `world.in_transit` and arrives after a transit delay.
+
+<ParamField query="party" type="string" required>
+The party dispatching the shipment.
+</ParamField>
+
+<ParamField query="material" type="string" required>
+Material ID to ship.
+</ParamField>
+
+<ParamField query="qty" type="integer" required>
+Quantity to ship.
+</ParamField>
+
+<ParamField query="from_plot" type="string" required>
+Origin plot ID.
+</ParamField>
+
+<ParamField query="to_plot" type="string" required>
+Destination plot ID.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/ship?party=player&material=iron_ore&qty=5&from_plot=p-3-5&to_plot=p-7-2"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="shipment_id" type="string">
+ID of the in-transit shipment; visible in `world.in_transit`.
+</ResponseField>
+
+---
+
+## Persistence
+
+### POST /persistence/save
+
+Saves the current world state to a SQLite file. Defaults to `saves/realm_dev.sqlite` in the repo root.
+
+<ParamField query="path" type="string">
+Absolute or repo-relative path for the save file. Omit to use the default.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+# Save to default path
+curl -X POST http://localhost:8000/persistence/save
+
+# Save to a named file
+curl -X POST "http://localhost:8000/persistence/save?path=saves/my_run.sqlite"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="path" type="string">
+The absolute path where the save was written.
+</ResponseField>
+
+---
+
+### POST /persistence/load
+
+Replaces the current in-memory world with one loaded from a SQLite save file.
+
+<ParamField query="path" type="string">
+Absolute or repo-relative path of the save file to load. Omit to use the default path.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+# Load from default path
+curl -X POST http://localhost:8000/persistence/load
+
+# Load from a named file
+curl -X POST "http://localhost:8000/persistence/load?path=saves/my_run.sqlite"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="path" type="string">
+The path the save was loaded from.
+</ResponseField>
+
+<ResponseField name="tick" type="integer">
+The tick number from the loaded save.
+</ResponseField>
+
+---
+
+## User Code
+
+### GET /code/status
+
+Returns the user-code layer capability advertisement. Use this to check whether Lua is available, what the size limits are, and what phase the sandbox is in.
+
+<CodeGroup>
+```bash curl
+curl http://localhost:8000/code/status
+```
+</CodeGroup>
+
+<ResponseField name="phase" type="string">
+`"stub"` until the Phase 4 sandbox ships.
+</ResponseField>
+
+<ResponseField name="lua_runtime" type="boolean">
+Whether a Lua runtime (lupa) is available.
+</ResponseField>
+
+<ResponseField name="max_source_bytes" type="integer">
+Maximum deploy source size: 256,000 UTF-8 bytes.
+</ResponseField>
+
+<ResponseField name="eval_requires_env" type="string">
+The environment variable required to enable eval: `"REALM_LUA_EVAL=1"`.
+</ResponseField>
+
+<ResponseField name="eval_max_bytes" type="integer">
+Maximum eval chunk size: 8,192 bytes.
+</ResponseField>
+
+---
+
+### POST /code/validate
+
+Statically validates a Lua source string — checks size and shape only, does not execute the code.
+
+<CodeGroup>
+```bash curl
+curl -X POST http://localhost:8000/code/validate \
+  -H "Content-Type: application/json" \
+  -d '{"source": "local x = 1 + 1\nreturn x"}'
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` if the source passes static validation.
+</ResponseField>
+
+<ResponseField name="bytes" type="integer">
+UTF-8 byte count of the source.
+</ResponseField>
+
+<ResponseField name="lines" type="integer">
+Line count of the source.
+</ResponseField>
+
+<ResponseField name="chars" type="integer">
+Character count of the source.
+</ResponseField>
+
+---
+
+### POST /code/deploy
+
+Deploys a Lua source string for a party. Validates size first, then stores the source in `world.deployed_lua_sources`. This is a Phase 4 staging endpoint; execution is separate and gated.
+
+<CodeGroup>
+```bash curl
+curl -X POST http://localhost:8000/code/deploy \
+  -H "Content-Type: application/json" \
+  -d '{"party": "player", "source": "local inv = realm.inventory(\"player\", \"iron\")\nif inv.qty < 50 then realm.market_bid(\"player\", \"iron\", 50, 1500) end"}'
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="party" type="string">
+The party the source was deployed for.
+</ResponseField>
+
+---
+
+### POST /code/eval
+
+Runs a Lua chunk and returns the result. Requires `REALM_LUA_EVAL=1` environment variable and the `lupa` Python package.
+
+<CodeGroup>
+```bash curl
+REALM_LUA_EVAL=1 curl -X POST http://localhost:8000/code/eval \
+  -H "Content-Type: application/json" \
+  -d '{"source": "return 1 + 1", "tick": 42, "purpose": "api"}'
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success. `false` if the env var is missing, lupa is not installed, or the chunk errors.
+</ResponseField>
+
+<ResponseField name="result" type="any">
+The return value of the Lua chunk (present when `ok` is `true`).
+</ResponseField>
+
+<ResponseField name="reason" type="string">
+Error message (present when `ok` is `false`).
+</ResponseField>
+
+---
+
+## LLM Agents
+
+### GET /llm/status
+
+Returns the LLM agent session status: model, spend, token counts, and per-agent summaries.
+
+<CodeGroup>
+```bash curl
+curl http://localhost:8000/llm/status
+```
+</CodeGroup>
+
+<ResponseField name="client_ready" type="boolean">
+Whether an Anthropic API client is configured.
+</ResponseField>
+
+<ResponseField name="model" type="string">
+The default model in use (e.g. `claude-haiku-4-5`).
+</ResponseField>
+
+<ResponseField name="session_cap_micro_usd" type="integer">
+Session spend cap in micro-dollars (1 = $0.000001).
+</ResponseField>
+
+<ResponseField name="session_spend_micro_usd" type="integer">
+Cumulative session spend in micro-dollars.
+</ResponseField>
+
+<ResponseField name="session_remaining_micro_usd" type="integer | null">
+Remaining budget in micro-dollars, or `null` if no cap is set.
+</ResponseField>
+
+<ResponseField name="agents" type="array">
+Per-agent summaries: `party`, `display_name`, `last_plan_tick`, `memory_preview`.
+</ResponseField>
+
+---
+
+### POST /llm/step
+
+Runs one planning step for a named Tier 3 LLM agent. The agent reads the current world state, decides on actions, and executes them. Requires `ANTHROPIC_API_KEY` to be set.
+
+<ParamField query="party" type="string" required>
+The party ID of the LLM agent to step.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+curl -X POST "http://localhost:8000/llm/step?party=elara_voss"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success. Returns HTTP 503 if no Anthropic client is configured.
+</ResponseField>
+
+---
+
+## Dev
+
+### POST /dev/reset
+
+Destroys the current in-memory world and bootstraps a fresh one from a named scenario and seed. **For development use only — this is irreversible for the current session.**
+
+<ParamField query="scenario" type="string">
+Scenario name. One of: `frontier`, `cartel`, `bootstrapper`, `speculator`, `millrace`, `archive`, `genesis`. Defaults to `"frontier"`.
+</ParamField>
+
+<ParamField query="seed" type="integer">
+RNG seed for world generation. Defaults to `42`.
+</ParamField>
+
+<CodeGroup>
+```bash curl
+# Reset to default frontier scenario
+curl -X POST http://localhost:8000/dev/reset
+
+# Reset to cartel scenario with a specific seed
+curl -X POST "http://localhost:8000/dev/reset?scenario=cartel&seed=99"
+```
+</CodeGroup>
+
+<ResponseField name="ok" type="boolean">
+`true` on success.
+</ResponseField>
+
+<ResponseField name="seed" type="integer">
+The seed used to generate the new world.
+</ResponseField>
+
+<ResponseField name="scenario_id" type="string">
+The active scenario name after reset.
+</ResponseField>
